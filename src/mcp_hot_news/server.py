@@ -11,6 +11,7 @@ import logging
 import os
 import base64
 from datetime import datetime, timedelta
+from urllib.parse import quote
 from typing import Dict, List, Optional, Any, Union
 from dataclasses import dataclass
 import httpx
@@ -573,19 +574,86 @@ class HotNewsProvider:
         """获取Twitter数据"""
         try:
             # 尝试使用第三方Twitter API服务
+            provider = self.config.twitter_provider
+            xquik_key = self.config.xquik_api_key
             twitterapi_key = self.config.twitter_api_io_token
             zyla_key = self.config.zyla_api_key
             
-            if twitterapi_key:
+            if provider == "xquik" and xquik_key:
+                return await self._get_twitter_via_xquik(xquik_key, limit)
+            elif provider == "zyla" and zyla_key:
+                return await self._get_twitter_via_zyla(zyla_key, limit)
+            elif twitterapi_key:
                 return await self._get_twitter_via_twitterapi_io(twitterapi_key, limit)
             elif zyla_key:
                 return await self._get_twitter_via_zyla(zyla_key, limit)
+            elif xquik_key:
+                return await self._get_twitter_via_xquik(xquik_key, limit)
             else:
                 logger.warning("Twitter API配置不完整，跳过Twitter数据获取")
                 return await self._get_mock_news("twitter", limit)
                 
         except Exception as e:
             logger.error(f"获取Twitter数据失败: {e}")
+            return await self._get_mock_news("twitter", limit)
+
+    async def _get_twitter_via_xquik(self, api_key: str, limit: int) -> Optional[PlatformNews]:
+        """通过Xquik获取Twitter趋势"""
+        try:
+            base_url = self.config.xquik_api_base_url.rstrip("/")
+            url = f"{base_url}/trends"
+            headers = {"X-API-Key": api_key}
+            params = {
+                "woeid": self.config.xquik_trends_woeid,
+                "count": min(limit, 50),
+            }
+
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.get(url, headers=headers, params=params)
+                if response.status_code == 200:
+                    data = response.json()
+                    news_items = []
+
+                    for i, trend in enumerate(data.get("trends", [])[:limit]):
+                        if not isinstance(trend, dict):
+                            continue
+
+                        title = trend.get("name", "")
+                        if title:
+                            query_value = trend.get("query") or title
+                            query = quote(str(query_value), safe="%")
+                            news_item = NewsItem(
+                                title=title,
+                                url=f"https://x.com/search?q={query}&src=trend_click",
+                                hot_value="N/A",
+                                rank=trend.get("rank") or i + 1,
+                                platform="Twitter",
+                                timestamp=datetime.now().isoformat(),
+                                description=trend.get("description", ""),
+                                source="Twitter/X (Xquik)",
+                                controversy_score=self.controversy_analyzer.calculate_controversy_score(title),
+                                engagement_potential=0.8
+                            )
+                            news_items.append(news_item)
+
+                    platform_news = PlatformNews(
+                        platform="Twitter",
+                        news_list=news_items,
+                        update_time=datetime.now().isoformat(),
+                        total_count=len(news_items),
+                        platform_type="global"
+                    )
+
+                    cache_key = f"news_twitter_{limit}"
+                    self.cache_manager.set(cache_key, platform_news)
+                    logger.info(f"✅ Xquik Twitter 数据获取成功: {len(news_items)}条")
+                    return platform_news
+                else:
+                    logger.warning(f"Xquik请求失败: {response.status_code}")
+                    return await self._get_mock_news("twitter", limit)
+
+        except Exception as e:
+            logger.error(f"Xquik获取数据失败: {e}")
             return await self._get_mock_news("twitter", limit)
 
     async def _get_twitter_via_twitterapi_io(self, api_key: str, limit: int) -> Optional[PlatformNews]:
@@ -1043,7 +1111,8 @@ async def get_server_health() -> str:
                 "serpapi_configured": bool(os.getenv('SERPAPI_KEY')),
                 "newsapi_configured": bool(os.getenv('NEWSAPI_KEY')),
                 "reddit_configured": bool(os.getenv('REDDIT_CLIENT_ID') and os.getenv('REDDIT_CLIENT_SECRET')),
-                "twitter_configured": bool(os.getenv('TWITTERAPI_IO_KEY') or os.getenv('ZYLA_API_KEY'))
+                "twitter_configured": mcp_config.has_twitter(),
+                "xquik_configured": bool(mcp_config.xquik_api_key)
             }
         }
 

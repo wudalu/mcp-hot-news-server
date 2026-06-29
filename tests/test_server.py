@@ -5,7 +5,7 @@ MCP热点新闻服务器测试
 
 import pytest
 import json
-from unittest.mock import patch, MagicMock
+from unittest.mock import AsyncMock, patch, MagicMock
 from datetime import datetime
 
 # 导入测试模块
@@ -142,6 +142,44 @@ class TestHotNewsProvider:
             assert result.platform == "微博热搜"
             assert len(result.news_list) == 2
             assert result.news_list[0].title == "测试新闻1"
+
+    @pytest.mark.asyncio
+    async def test_get_twitter_via_xquik(self):
+        """测试通过Xquik获取Twitter趋势"""
+        provider = HotNewsProvider()
+
+        mock_response_data = {
+            "trends": [
+                {
+                    "name": "#AI",
+                    "description": "AI discussions",
+                    "query": "%23AI",
+                    "rank": 1,
+                }
+            ],
+            "total": 1,
+            "woeid": 1,
+        }
+
+        with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+            mock_response = MagicMock()
+            mock_response.status_code = 200
+            mock_response.json.return_value = mock_response_data
+            mock_get.return_value = mock_response
+
+            result = await provider._get_twitter_via_xquik("test-key", limit=5)
+
+            assert result is not None
+            assert result.platform == "Twitter"
+            assert result.total_count == 1
+            assert result.news_list[0].title == "#AI"
+            assert result.news_list[0].source == "Twitter/X (Xquik)"
+            assert "q=%23AI" in result.news_list[0].url
+            mock_get.assert_awaited_once()
+            _, kwargs = mock_get.call_args
+            assert kwargs["headers"]["X-API-Key"] == "test-key"
+            assert kwargs["params"]["woeid"] == "1"
+            assert kwargs["params"]["count"] == 5
 
 
 class TestMCPTools:
