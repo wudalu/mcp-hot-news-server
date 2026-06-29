@@ -90,6 +90,22 @@ class MCPServerConfig:
         return os.getenv('TWITTER_API_IO_TOKEN')
     
     @property
+    def twitter_provider(self) -> str:
+        return os.getenv('TWITTER_PROVIDER', 'auto').lower()
+
+    @property
+    def xquik_api_key(self) -> Optional[str]:
+        return os.getenv('XQUIK_API_KEY')
+
+    @property
+    def xquik_api_base_url(self) -> str:
+        return os.getenv('XQUIK_API_BASE_URL', 'https://xquik.com/api/v1')
+
+    @property
+    def xquik_trends_woeid(self) -> str:
+        return os.getenv('XQUIK_TRENDS_WOEID', '1')
+
+    @property
     def zyla_api_key(self) -> Optional[str]:
         return os.getenv('ZYLA_API_KEY')
     
@@ -111,7 +127,12 @@ class MCPServerConfig:
     
     def has_twitter(self) -> bool:
         """检查是否有任何Twitter API密钥"""
-        return bool(self.twitter_api_io_token or self.zyla_api_key or self.rapidapi_key)
+        return bool(
+            self.twitter_api_io_token
+            or self.xquik_api_key
+            or self.zyla_api_key
+            or self.rapidapi_key
+        )
     
     def get_available_apis(self) -> list[str]:
         """获取可用的API列表"""
@@ -124,6 +145,8 @@ class MCPServerConfig:
             apis.append('reddit')
         if self.has_twitter():
             apis.append('twitter')
+        if self.xquik_api_key:
+            apis.append('xquik')
         return apis
     
     def validate_config(self) -> tuple[bool, list[str]]:
@@ -140,10 +163,10 @@ class MCPServerConfig:
             issues.append("缺少Reddit API密钥 (REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET)")
         
         if not self.has_twitter():
-            issues.append("缺少Twitter API密钥 (TWITTER_API_IO_TOKEN, ZYLA_API_KEY, RAPIDAPI_KEY)")
+            issues.append("缺少Twitter API密钥 (TWITTER_API_IO_TOKEN, XQUIK_API_KEY, ZYLA_API_KEY, RAPIDAPI_KEY)")
         
         is_valid = len(issues) == 0
         return is_valid, issues
 
 # 全局配置实例
-mcp_config = MCPServerConfig() 
+mcp_config = MCPServerConfig()
