@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import base64
+from urllib.parse import urlencode
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any, Union
 from dataclasses import dataclass
@@ -573,11 +574,17 @@ class HotNewsProvider:
         """获取Twitter数据"""
         try:
             # 尝试使用第三方Twitter API服务
+            if self.config.use_blipbird:
+                if not self.config.blipbird_key:
+                    logger.warning("未配置 BLIPBIRD_API_KEY")
+                    return await self._get_mock_news("twitter", limit)
+                return await self._get_twitter_trends(self.config.blipbird_key, limit, blipbird=True)
+
             twitterapi_key = self.config.twitter_api_io_token
             zyla_key = self.config.zyla_api_key
             
             if twitterapi_key:
-                return await self._get_twitter_via_twitterapi_io(twitterapi_key, limit)
+                return await self._get_twitter_trends(twitterapi_key, limit)
             elif zyla_key:
                 return await self._get_twitter_via_zyla(zyla_key, limit)
             else:
@@ -588,10 +595,14 @@ class HotNewsProvider:
             logger.error(f"获取Twitter数据失败: {e}")
             return await self._get_mock_news("twitter", limit)
 
-    async def _get_twitter_via_twitterapi_io(self, api_key: str, limit: int) -> Optional[PlatformNews]:
-        """通过TwitterAPI.io获取Twitter趋势"""
+    async def _get_twitter_trends(
+        self, api_key: str, limit: int, *, blipbird: bool = False
+    ) -> Optional[PlatformNews]:
+        """获取全球趋势，不将缺失的发帖量当成零。"""
+        provider = "Blipbird" if blipbird else "TwitterAPI.io"
         try:
-            url = "https://api.twitterapi.io/twitter/trend/trending"
+            url = ("https://api.blipbird.com/twitter/trends" if blipbird
+                   else "https://api.twitterapi.io/twitter/trend/trending")
             headers = {"X-API-Key": api_key}
             params = {"woeid": "1"}  # 全球趋势
             
@@ -601,20 +612,26 @@ class HotNewsProvider:
                     data = response.json()
                     news_items = []
                     
-                    for i, trend in enumerate(data.get("trends", [])[:limit]):
+                    for i, entry in enumerate(data.get("trends", [])[:limit]):
+                        trend = (entry.get("trend") or {}) if blipbird else entry
                         title = trend.get("name", "")
+                        volume = trend.get("tweet_volume")
+                        link = trend.get("url", "")
+                        if blipbird:
+                            query = (trend.get("target") or {}).get("query") or title
+                            link = "https://x.com/search?" + urlencode({"q": query})
                         if title:
                             news_item = NewsItem(
                                 title=title,
-                                url=trend.get("url", ""),
-                                hot_value=trend.get('tweet_volume', 0),
-                                rank=i + 1,
+                                url=link,
+                                hot_value=volume,
+                                rank=trend.get("rank") or i + 1,
                                 platform="Twitter",
                                 timestamp=datetime.now().isoformat(),
-                                description=f"Twitter趋势 - {trend.get('tweet_volume', 0)} tweets",
-                                source="Twitter (TwitterAPI.io)",
+                                description=f"Twitter趋势 - {volume} tweets" if volume is not None else "Twitter趋势",
+                                source=f"Twitter ({provider})",
                                 controversy_score=self.controversy_analyzer.calculate_controversy_score(title),
-                                engagement_potential=min((trend.get('tweet_volume', 0) or 0) / 10000.0, 1.0)
+                                engagement_potential=min(volume / 10000.0, 1.0) if volume is not None else None
                             )
                             news_items.append(news_item)
                     
@@ -631,11 +648,11 @@ class HotNewsProvider:
                     logger.info(f"✅ Twitter 数据获取成功: {len(news_items)}条")
                     return platform_news
                 else:
-                    logger.warning(f"TwitterAPI.io请求失败: {response.status_code}")
+                    logger.warning(f"{provider}请求失败: {response.status_code}")
                     return await self._get_mock_news("twitter", limit)
                     
         except Exception as e:
-            logger.error(f"TwitterAPI.io获取数据失败: {e}")
+            logger.error(f"{provider}获取数据失败: {e}")
             return await self._get_mock_news("twitter", limit)
 
     async def _get_twitter_via_zyla(self, api_key: str, limit: int) -> Optional[PlatformNews]:
@@ -1043,7 +1060,7 @@ async def get_server_health() -> str:
                 "serpapi_configured": bool(os.getenv('SERPAPI_KEY')),
                 "newsapi_configured": bool(os.getenv('NEWSAPI_KEY')),
                 "reddit_configured": bool(os.getenv('REDDIT_CLIENT_ID') and os.getenv('REDDIT_CLIENT_SECRET')),
-                "twitter_configured": bool(os.getenv('TWITTERAPI_IO_KEY') or os.getenv('ZYLA_API_KEY'))
+                "twitter_configured": news_provider.config.has_twitter()
             }
         }
 
@@ -1142,7 +1159,7 @@ def main():
     else:
         api_status.append("❌ Reddit API - 未配置Reddit凭据")
     
-    if os.getenv('TWITTERAPI_IO_KEY') or os.getenv('ZYLA_API_KEY'):
+    if news_provider.config.has_twitter():
         api_status.append("✅ Twitter API")
     else:
         api_status.append("❌ Twitter API - 未配置Twitter API密钥")

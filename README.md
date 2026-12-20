@@ -94,6 +94,10 @@ agent = initialize_agent(tools, llm, agent="zero-shot-react-description")
 
 > ⚠️ 注：部分平台 API 可能不稳定，会自动降级到模拟数据
 
+### 恢复全球 X 趋势
+
+[TwitterAPI.io](https://twitterapi.io/) 已于 2026-12-19 停服。要单独切换 X 趋势来源，在服务端设置 `HOT_NEWS_X_PROVIDER=blipbird` 和 `BLIPBIRD_API_KEY` 后重启。全球趋势使用 `woeid=1`，每次缓存未命中请求一次，按接口返回条数计费，`limit` 仅限制本地展示。新来源不提供发帖量时不估算热度。未配置密钥或请求失败时沿用模拟数据逻辑。移除这两个变量并重启即可恢复原有选择顺序。
+
 ## 🛠️ API 接口 API Reference
 
 ### MCP 工具 MCP Tools
