@@ -86,6 +86,14 @@ class MCPServerConfig:
     
     # Twitter APIs
     @property
+    def use_blipbird(self) -> bool:
+        return os.getenv("HOT_NEWS_X_PROVIDER") == "blipbird"
+
+    @property
+    def blipbird_key(self) -> str:
+        return os.getenv("BLIPBIRD_API_KEY", "").strip()
+
+    @property
     def twitter_api_io_token(self) -> Optional[str]:
         return os.getenv('TWITTER_API_IO_TOKEN')
     
@@ -111,6 +119,8 @@ class MCPServerConfig:
     
     def has_twitter(self) -> bool:
         """检查是否有任何Twitter API密钥"""
+        if self.use_blipbird:
+            return bool(self.blipbird_key)
         return bool(self.twitter_api_io_token or self.zyla_api_key or self.rapidapi_key)
     
     def get_available_apis(self) -> list[str]:
@@ -140,7 +150,7 @@ class MCPServerConfig:
             issues.append("缺少Reddit API密钥 (REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET)")
         
         if not self.has_twitter():
-            issues.append("缺少Twitter API密钥 (TWITTER_API_IO_TOKEN, ZYLA_API_KEY, RAPIDAPI_KEY)")
+            issues.append("缺少 BLIPBIRD_API_KEY" if self.use_blipbird else "缺少Twitter API密钥 (TWITTER_API_IO_TOKEN, ZYLA_API_KEY, RAPIDAPI_KEY)")
         
         is_valid = len(issues) == 0
         return is_valid, issues
